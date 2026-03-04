@@ -1,0 +1,26 @@
+[
+  {
+    "role": "user",
+    "content": "Hi there"
+  },
+  {
+    "role": "assistant",
+    "content": "Hello! How can I assist you today?"
+  },
+  {
+    "role": "user",
+    "content": "My name is Guru"
+  },
+  {
+    "role": "assistant",
+    "content": "Hello, Guru! It's great to connect with you. How may I assist you today?"
+  },
+  {
+    "role": "user",
+    "content": "whats my name?"
+  },
+  {
+    "role": "assistant",
+    "content": "Your name is Guru. How can I help you today?"
+  }
+]
