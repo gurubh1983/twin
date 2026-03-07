@@ -20,32 +20,32 @@ def main():
     # Install dependencies directly for Lambda's Linux x86_64 runtime.
     print("Installing dependencies for Lambda runtime...")
 
-venv_python = ".venv/bin/python"
+    venv_python = ".venv/bin/python"
 
-# Ensure pip exists inside the venv
-subprocess.run([venv_python, "-m", "ensurepip"], check=True)
+    # Ensure pip exists inside the venv
+    subprocess.run([venv_python, "-m", "ensurepip"], check=True)
 
-# Install Lambda dependencies
-subprocess.run(
-    [
-        venv_python,
-        "-m",
-        "pip",
-        "install",
-        "--platform",
-        "manylinux2014_x86_64",
-        "--implementation",
-        "cp",
-        "--python-version",
-        "3.12",
-        "--only-binary=:all:",
-        "--target",
-        "lambda-package",
-        "-r",
-        "requirements.txt",
-    ],
-    check=True,
-)
+    # Install Lambda dependencies
+    subprocess.run(
+        [
+            venv_python,
+            "-m",
+            "pip",
+            "install",
+            "--platform",
+            "manylinux2014_x86_64",
+            "--implementation",
+            "cp",
+            "--python-version",
+            "3.12",
+            "--only-binary=:all:",
+            "--target",
+            "lambda-package",
+            "-r",
+            "requirements.txt",
+        ],
+        check=True,
+    )
 
     # Copy application files
     print("Copying application files...")
