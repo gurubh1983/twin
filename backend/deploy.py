@@ -20,15 +20,20 @@ def main():
     # Install dependencies directly for Lambda's Linux x86_64 runtime.
     print("Installing dependencies for Lambda runtime...")
 
-    venv_python = ".venv/bin/python"
+    python_exe = sys.executable
+    print(f"Using Python interpreter: {python_exe}")
 
-    # Ensure pip exists inside the venv
-    subprocess.run([venv_python, "-m", "ensurepip"], check=True)
+    # Ensure pip is available for the current interpreter.
+    # Some CI-created venvs may not include pip by default.
+    pip_check = subprocess.run([python_exe, "-m", "pip", "--version"], check=False)
+    if pip_check.returncode != 0:
+        subprocess.run([python_exe, "-m", "ensurepip", "--upgrade"], check=True)
+        subprocess.run([python_exe, "-m", "pip", "install", "--upgrade", "pip"], check=True)
 
     # Install Lambda dependencies
     subprocess.run(
         [
-            venv_python,
+            python_exe,
             "-m",
             "pip",
             "install",
