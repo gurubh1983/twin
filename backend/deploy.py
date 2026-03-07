@@ -18,15 +18,14 @@ def main():
     os.makedirs("lambda-package")
 
     # Install dependencies directly for Lambda's Linux x86_64 runtime.
-    # This works well when run from EC2 (Amazon Linux).
-    print("Installing dependencies for Lambda runtime..."
-    subprocess.run([sys.executable, "-m", "ensurepip"], check=True)
+    print("Installing dependencies for Lambda runtime...")
     subprocess.run(
         [
-            sys.executable,
-            "-m",
+            "uv",
             "pip",
             "install",
+            "--python",
+            sys.executable,
             "--platform",
             "manylinux2014_x86_64",
             "--implementation",
