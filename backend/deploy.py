@@ -20,25 +20,19 @@ def main():
     # Install dependencies directly for Lambda's Linux x86_64 runtime.
     print("Installing dependencies for Lambda runtime...")
     subprocess.run(
-        [
-            "uv",
-            "pip",
-            "install",
-            "--python",
-            sys.executable,
-            "--platform",
-            "manylinux2014_x86_64",
-            "--implementation",
-            "cp",
-            "--python-version",
-            "3.12",
-            "--only-binary=:all:",
-            "--target",
-            "lambda-package",
-            "-r",
-            "requirements.txt",
-        ],
-        check=True,
+    [
+        "uv",
+        "pip",
+        "install",
+        "--platform", "manylinux2014_x86_64",
+        "--implementation", "cp",
+        "--python-version", "3.12",
+        "--only-binary=:all:",
+        "--target", "lambda-package",
+        "-r", "requirements.txt",
+    ],
+    check=True,
+
     )
 
     # Copy application files
