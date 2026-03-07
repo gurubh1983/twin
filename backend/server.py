@@ -1,15 +1,16 @@
+from datetime import datetime
+import json
+import os
+from typing import Dict, List, Optional
+import uuid
+
+import boto3
+from botocore.exceptions import ClientError
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
-from openai import OpenAI
-import os
-from dotenv import load_dotenv
-from typing import Optional, List, Dict
-import json
-import uuid
-from datetime import datetime
-import boto3
-from botocore.exceptions import ClientError
+
 from context import prompt
 
 # Load environment variables
@@ -27,20 +28,22 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Initialize OpenAI client
-client = OpenAI(api_key=os.getenv("OPENAI_API_KEY"))
+# Initialize Bedrock client
+bedrock_client = boto3.client(
+    service_name="bedrock-runtime",
+    region_name=os.getenv("DEFAULT_AWS_REGION", "us-east-1"),
+)
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "amazon.nova-2-lite-v1:0")
 
-# Memory storage configuration
+# Memory configuration
 USE_S3 = os.getenv("USE_S3", "false").lower() == "true"
 S3_BUCKET = os.getenv("S3_BUCKET", "")
 MEMORY_DIR = os.getenv("MEMORY_DIR", "../memory")
 
-# Initialize S3 client if needed
 if USE_S3:
     s3_client = boto3.client("s3")
 
 
-# Request/Response models
 class ChatRequest(BaseModel):
     message: str
     session_id: Optional[str] = None
@@ -57,32 +60,31 @@ class Message(BaseModel):
     timestamp: str
 
 
-# Memory management functions
 def get_memory_path(session_id: str) -> str:
     return f"{session_id}.json"
 
 
 def load_conversation(session_id: str) -> List[Dict]:
-    """Load conversation history from storage"""
     if USE_S3:
         try:
-            response = s3_client.get_object(Bucket=S3_BUCKET, Key=get_memory_path(session_id))
+            response = s3_client.get_object(
+                Bucket=S3_BUCKET,
+                Key=get_memory_path(session_id),
+            )
             return json.loads(response["Body"].read().decode("utf-8"))
         except ClientError as e:
             if e.response["Error"]["Code"] == "NoSuchKey":
                 return []
             raise
-    else:
-        # Local file storage
-        file_path = os.path.join(MEMORY_DIR, get_memory_path(session_id))
-        if os.path.exists(file_path):
-            with open(file_path, "r") as f:
-                return json.load(f)
-        return []
+
+    file_path = os.path.join(MEMORY_DIR, get_memory_path(session_id))
+    if os.path.exists(file_path):
+        with open(file_path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return []
 
 
-def save_conversation(session_id: str, messages: List[Dict]):
-    """Save conversation history to storage"""
+def save_conversation(session_id: str, messages: List[Dict]) -> None:
     if USE_S3:
         s3_client.put_object(
             Bucket=S3_BUCKET,
@@ -90,58 +92,84 @@ def save_conversation(session_id: str, messages: List[Dict]):
             Body=json.dumps(messages, indent=2),
             ContentType="application/json",
         )
-    else:
-        # Local file storage
-        os.makedirs(MEMORY_DIR, exist_ok=True)
-        file_path = os.path.join(MEMORY_DIR, get_memory_path(session_id))
-        with open(file_path, "w") as f:
-            json.dump(messages, f, indent=2)
+        return
 
+    os.makedirs(MEMORY_DIR, exist_ok=True)
+    file_path = os.path.join(MEMORY_DIR, get_memory_path(session_id))
+    with open(file_path, "w", encoding="utf-8") as f:
+        json.dump(messages, f, indent=2)
+
+
+def call_bedrock(conversation: List[Dict], user_message: str) -> str:
+    """Call AWS Bedrock with conversation history."""
+    if not BEDROCK_MODEL_ID:
+        raise HTTPException(
+            status_code=500,
+            detail="BEDROCK_MODEL_ID is not configured.",
+        )
+
+    messages: List[Dict] = []
+
+    # Add recent conversation history and normalize malformed entries.
+    for msg in conversation[-20:]:
+        role = msg.get("role", "user")
+        if role not in ("user", "assistant"):
+            role = "user"
+        content = str(msg.get("content", ""))
+        messages.append({"role": role, "content": [{"text": content}]})
+
+    # Add current user message
+    messages.append({"role": "user", "content": [{"text": user_message}]})
+
+    try:
+        response = bedrock_client.converse(
+            modelId=BEDROCK_MODEL_ID,
+            messages=messages,
+            system=[{"text": prompt()}],
+            inferenceConfig={
+                "maxTokens": 2000,
+                "temperature": 0.7,
+                "topP": 0.9,
+            },
+        )
+        return response["output"]["message"]["content"][0]["text"]
+
+    except ClientError as e:
+        print(f"Bedrock error: {e}")
+        raise HTTPException(status_code=500, detail=str(e))
 
 @app.get("/")
 async def root():
     return {
-        "message": "AI Digital Twin API",
+        "message": "AI Digital Twin API (Bedrock)",
         "memory_enabled": True,
         "storage": "S3" if USE_S3 else "local",
+        "ai_model": BEDROCK_MODEL_ID,
     }
 
 
 @app.get("/health")
 async def health_check():
-    return {"status": "healthy", "use_s3": USE_S3}
+    return {
+        "status": "healthy",
+        "use_s3": USE_S3,
+        "bedrock_model": BEDROCK_MODEL_ID,
+    }
 
 
 @app.post("/chat", response_model=ChatResponse)
 async def chat(request: ChatRequest):
     try:
-        # Generate session ID if not provided
         session_id = request.session_id or str(uuid.uuid4())
-
-        # Load conversation history
         conversation = load_conversation(session_id)
+        assistant_response = call_bedrock(conversation, request.message)
 
-        # Build messages for OpenAI
-        messages = [{"role": "system", "content": prompt()}]
-
-        # Add conversation history (keep last 10 messages for context window)
-        for msg in conversation[-10:]:
-            messages.append({"role": msg["role"], "content": msg["content"]})
-
-        # Add current user message
-        messages.append({"role": "user", "content": request.message})
-
-        # Call OpenAI API
-        response = client.chat.completions.create(
-            model="gpt-4o-mini", 
-            messages=messages
-        )
-
-        assistant_response = response.choices[0].message.content
-
-        # Update conversation history
         conversation.append(
-            {"role": "user", "content": request.message, "timestamp": datetime.now().isoformat()}
+            {
+                "role": "user",
+                "content": request.message,
+                "timestamp": datetime.now().isoformat(),
+            }
         )
         conversation.append(
             {
@@ -151,11 +179,11 @@ async def chat(request: ChatRequest):
             }
         )
 
-        # Save conversation
         save_conversation(session_id, conversation)
-
         return ChatResponse(response=assistant_response, session_id=session_id)
 
+    except HTTPException:
+        raise
     except Exception as e:
         print(f"Error in chat endpoint: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
@@ -163,7 +191,6 @@ async def chat(request: ChatRequest):
 
 @app.get("/conversation/{session_id}")
 async def get_conversation(session_id: str):
-    """Retrieve conversation history"""
     try:
         conversation = load_conversation(session_id)
         return {"session_id": session_id, "messages": conversation}

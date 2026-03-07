@@ -1,8 +1,8 @@
-fastapi
-uvicorn
-openai
-python-dotenv
-python-multipart
-boto3
-pypdf
-mangum
+fastapi==0.115.6
+pydantic==2.10.4
+mangum==0.19.0
+boto3==1.35.90
+python-dotenv==1.0.1
+python-multipart==0.0.20
+pypdf==5.1.0
+uvicorn==0.32.1

@@ -2,6 +2,7 @@ import os
 import shutil
 import zipfile
 import subprocess
+import sys
 
 
 def main():
@@ -16,26 +17,26 @@ def main():
     # Create package directory
     os.makedirs("lambda-package")
 
-    # Install dependencies using Docker with Lambda runtime image
+    # Install dependencies directly for Lambda's Linux x86_64 runtime.
+    # This works well when run from EC2 (Amazon Linux).
     print("Installing dependencies for Lambda runtime...")
-
-    # Use the official AWS Lambda Python 3.12 image
-    # This ensures compatibility with Lambda's runtime environment
     subprocess.run(
         [
-            "docker",
-            "run",
-            "--rm",
-            "-v",
-            f"{os.getcwd()}:/var/task",
+            sys.executable,
+            "-m",
+            "pip",
+            "install",
             "--platform",
-            "linux/amd64",  # Force x86_64 architecture
-            "--entrypoint",
-            "",  # Override the default entrypoint
-            "public.ecr.aws/lambda/python:3.12",
-            "/bin/sh",
-            "-c",
-            "pip install --target /var/task/lambda-package -r /var/task/requirements.txt --platform manylinux2014_x86_64 --only-binary=:all: --upgrade",
+            "manylinux2014_x86_64",
+            "--implementation",
+            "cp",
+            "--python-version",
+            "3.12",
+            "--only-binary=:all:",
+            "--target",
+            "lambda-package",
+            "-r",
+            "requirements.txt",
         ],
         check=True,
     )
